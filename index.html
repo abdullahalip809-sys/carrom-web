@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Carrom</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:radial-gradient(circle at 50% 30%,#2b2540 0%,#121018 75%);color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;user-select:none}
+#app{display:flex;flex-direction:column;align-items:center;height:100dvh;padding:6px 6px 0}
+#hud{font-size:14px;font-weight:700;display:flex;gap:8px;flex-wrap:wrap;justify-content:center;padding:4px 0}
+#hud span{background:linear-gradient(180deg,#3a3350,#252036);border:1px solid #4b4466;border-radius:20px;padding:5px 12px;box-shadow:0 2px 6px rgba(0,0,0,.4)}
+#hud span.on{border-color:#ffd166;box-shadow:0 0 0 2px rgba(255,209,102,.55),0 2px 6px rgba(0,0,0,.4);background:linear-gradient(180deg,#5a4a1e,#3a2f12)}
+#cv{width:min(100vw - 12px, calc(100dvh - 215px));aspect-ratio:1;border-radius:14px;touch-action:none;box-shadow:0 10px 30px rgba(0,0,0,.65)}
+#status{font-size:14px;min-height:20px;margin:7px 0 2px;color:#ffd166;text-align:center;font-weight:600;padding:0 8px}
+#ctl{width:min(100vw - 12px, calc(100dvh - 215px));display:flex;align-items:center;gap:8px;margin-top:2px}
+#ctl input[type=range]{flex:1;accent-color:#f4b942}
+.btn{background:linear-gradient(180deg,#4f94ff,#2f6fe0);color:#fff;border:0;border-radius:14px;padding:11px 14px;font-size:15px;font-weight:700;box-shadow:0 3px 0 #1c4aa0,0 5px 10px rgba(0,0,0,.35)}
+.btn:active{transform:translateY(2px);box-shadow:0 1px 0 #1c4aa0}
+.btn.alt{background:linear-gradient(180deg,#3a3350,#2a243d);box-shadow:0 3px 0 #1a1628,0 5px 10px rgba(0,0,0,.35)}
+.btn.gold{background:linear-gradient(180deg,#ffd34d,#e8a317);color:#3a2500;box-shadow:0 3px 0 #a56d00,0 5px 10px rgba(0,0,0,.35)}
+.btn:disabled{opacity:.4}
+#banner{position:fixed;bottom:0;left:0;right:0;height:50px;background:#1c1828;color:#777;font-size:12px;display:flex;align-items:center;justify-content:center;border-top:1px solid #3a3350}
+.ov{position:fixed;inset:0;background:rgba(5,3,12,.8);display:none;align-items:center;justify-content:center;z-index:10;padding:16px}
+#adov{z-index:20;background:#000}
+.box{background:linear-gradient(180deg,#2d2742,#1f1b30);border:1px solid #4b4466;border-radius:20px;padding:20px 18px;width:100%;max-width:370px;max-height:92dvh;overflow:auto;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.6)}
+.box h2{margin:0 0 6px;font-size:24px;letter-spacing:.5px}
+.box p{margin:6px 0 10px;color:#cfcbe0;line-height:1.45}
+.box .btn{display:block;width:100%;margin:10px 0}
+.row{display:flex;justify-content:space-between;align-items:center;background:#2a2540;border:1px solid #3d3757;border-radius:12px;padding:9px 12px;margin:7px 0;text-align:left}
+.row .btn{width:auto;margin:0;padding:7px 14px;font-size:14px}
+.big{font-size:48px;margin:4px 0}
+.steps{text-align:left;font-size:14.5px;line-height:1.5;color:#e6e2f5}
+.steps div{background:#2a2540;border-radius:10px;padding:8px 10px;margin:7px 0}
+.tag{display:inline-block;background:#3a3350;border-radius:8px;padding:1px 7px;font-size:12px;margin-left:4px}
+.sub{display:block;font-size:12px;font-weight:500;opacity:.85;margin-top:2px}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="hud"></div>
+  <canvas id="cv" width="1280" height="1280"></canvas>
+  <div id="status"></div>
+  <div id="ctl">
+    <span style="font-size:13px;font-weight:600">Striker</span>
+    <input type="range" id="sl" min="90" max="510" value="300">
+    <button class="btn alt" id="hintBtn">💡 Hint</button>
+    <button class="btn alt" id="menuBtn">☰</button>
+  </div>
+</div>
+<div id="banner">Banner ad placeholder (test) — a real banner ad will appear here</div>
+<div class="ov" id="modal"><div class="box" id="mbox"></div></div>
+<div class="ov" id="adov"><div class="box"><div class="big">📺</div><p id="adtxt"></p><div class="big" id="adcnt"></div><p style="font-size:12px">(This is a test ad)</p></div></div>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const S=600,OFF=20,VS=640,CR=14,SR=19,FR=0.994,WR=0.78,E=0.9,POCKET_D=21;
+const POCKETS=[[16,16],[S-16,16],[16,S-16],[S-16,S-16]];
+const SIDE_NAME={b:"bottom",t:"top",l:"left",r:"right"};
+const INWARD={b:[0,-1],t:[0,1],l:[1,0],r:[-1,0]};
+const THEMES=[
+ {n:"Classic Wood",cost:0,  fl:"#a8672d",fd:"#4a2a10",gold:"#f0c060",s1:"#f3d6a0",s2:"#d19a55",grain:"120,70,20",line:"#6e3a1c",accent:"#c0392b",w:"#fbf4e4",b:"#2a2522",q:"#d62839"},
+ {n:"Emerald",     cost:100,fl:"#3d7a56",fd:"#15351f",gold:"#e8d28a",s1:"#6fd09a",s2:"#2f8f5b",grain:"10,60,30",  line:"#0f4d2a",accent:"#f5d142",w:"#f7f7f2",b:"#15201a",q:"#ff4d6d"},
+ {n:"Ocean Blue",  cost:150,fl:"#2f5d9e",fd:"#0f2547",gold:"#ffe08a",s1:"#8fc2ff",s2:"#3f7ccc",grain:"10,40,90",  line:"#133a73",accent:"#ff9f1c",w:"#fffbea",b:"#101a30",q:"#ff7a1c"},
+ {n:"Midnight",    cost:250,fl:"#3b3b4f",fd:"#0c0c14",gold:"#c9b6ff",s1:"#5a5a74",s2:"#2b2b3a",grain:"0,0,0",     line:"#9a8cff",accent:"#00e5a8",w:"#ecebff",b:"#07070b",q:"#00e5a8"}
+];
+
+/* ---------- Saved data ---------- */
+let SV={coins:0,level:1,best:[],theme:0,owned:[0],streak:0,last:"",sound:true,seen:false,rotate:true};
+try{Object.assign(SV,JSON.parse(localStorage.getItem("carrom_v1")||"{}"))}catch(e){}
+function save(){try{localStorage.setItem("carrom_v1",JSON.stringify(SV))}catch(e){}}
+function dstr(d){return d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate()}
+
+/* ---------- Sound / vibration ---------- */
+let AC=null,lastHit=0;
+function resumeAudio(){try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();if(AC.state==="suspended")AC.resume()}catch(e){}}
+function snd(f,d,type,v){
+  if(!SV.sound)return;
+  try{resumeAudio();const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime;
+    o.type=type||"sine";o.frequency.value=f;g.gain.setValueAtTime(v||0.15,t);
+    g.gain.exponentialRampToValueAtTime(0.001,t+d);o.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+d);}catch(e){}
+}
+function vib(ms){if(SV.sound&&navigator.vibrate)try{navigator.vibrate(ms)}catch(e){}}
+
+/* ---------- Ads (test placeholders) ----------
+   When you add real ads, call your ad SDK inside these two functions. */
+let adOpen=false;
+function adShow(txt,sec,cb){
+  adOpen=true;$("adov").style.display="flex";$("adtxt").textContent=txt;let n=sec;$("adcnt").textContent=n;
+  const it=setInterval(()=>{n--;$("adcnt").textContent=n;if(n<=0){clearInterval(it);$("adov").style.display="none";adOpen=false;cb();}},1000);
+}
+/* >>> PUT YOUR GOOGLE ADSENSE DETAILS HERE <<<
+   publisherId: your AdSense publisher ID, like "ca-pub-1234567890123456"
+   bannerSlot : (optional) ad unit ID of a banner you made in AdSense, like "1234567890"
+   testMode   : keep true while testing; set false when your site is approved and you go live.
+   While publisherId is empty, the game shows the fake test ads instead. */
+const ADS_CONFIG={publisherId:"",bannerSlot:"",testMode:true};
+const realAds=!!ADS_CONFIG.publisherId;
+function initAds(){
+  if(!realAds)return;
+  const sc=document.createElement("script");sc.async=true;sc.crossOrigin="anonymous";
+  sc.src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client="+ADS_CONFIG.publisherId;
+  sc.setAttribute("data-ad-client",ADS_CONFIG.publisherId);
+  if(ADS_CONFIG.testMode)sc.setAttribute("data-adbreak-test","on");
+  document.head.appendChild(sc);
+  window.adsbygoogle=window.adsbygoogle||[];
+  window.adBreak=window.adConfig=function(o){window.adsbygoogle.push(o)};
+  window.adConfig({preloadAdBreaks:"on",sound:"on"});
+  if(ADS_CONFIG.bannerSlot){
+    $("banner").innerHTML='<ins class="adsbygoogle" style="display:block;width:100%;height:50px" data-ad-client="'+ADS_CONFIG.publisherId+'" data-ad-slot="'+ADS_CONFIG.bannerSlot+'"></ins>';
+    try{window.adsbygoogle.push({})}catch(e){}
+  }
+}
+const Ads={
+  /* full-screen ad after each finished game */
+  interstitial(cb){
+    if(!realAds)return adShow("Advertisement",2,cb);
+    let done=false;const fin=()=>{if(done)return;done=true;adOpen=false;cb()};
+    adBreak({type:"next",name:"game-over",beforeAd:()=>{adOpen=true},afterAd:()=>{adOpen=false},adBreakDone:fin});
+    setTimeout(()=>{if(!adOpen)fin()},4000);
+  },
+  /* rewarded video: the reward is given only if the video was really watched */
+  rewarded(cb){
+    if(!realAds)return adShow("Watch the full video to get your reward",4,cb);
+    let viewed=false,done=false;
+    adBreak({type:"reward",name:"reward",
+      beforeReward:show=>show(),
+      beforeAd:()=>{adOpen=true},afterAd:()=>{adOpen=false},
+      adViewed:()=>{viewed=true},
+      adBreakDone:()=>{
+        if(done)return;done=true;adOpen=false;
+        if(viewed)cb();else alert("No video ad is available right now. Please try again in a moment.");
+      }});
+  }
+};
+
+/* ---------- Game state ---------- */
+const cv=$("cv"),ctx=cv.getContext("2d");
+cv.style.transition="transform .45s ease";
+let coins=[],striker,events=[],state="idle",sc={w:0,b:0},gameLevel=1;
+let mode="ai",players=[],pi=0,shooterIdx=0,st=300,lastSide="b",rotDeg=0;
+const ROT={b:0,l:-90,t:180,r:90};
+function setRot(){
+  const cur=players[pi];
+  rotDeg=(inGame&&SV.rotate&&mode!=="ai"&&cur&&cur.human)?ROT[cur.side]:0;
+  cv.style.transform="rotate("+rotDeg+"deg)";
+}
+let drag=false,pull=0,aimAng=0,hint=null,moveT=0,modalOpen=false,inGame=false;
+
+function mk(x,y,t){return{x,y,vx:0,vy:0,r:CR,m:1,t,alive:true}}
+function setupCoins(){
+  coins=[mk(S/2,S/2,"q")];
+  for(let i=0;i<6;i++){const a=i*Math.PI/3;coins.push(mk(S/2+Math.cos(a)*29,S/2+Math.sin(a)*29,i%2?"b":"w"))}
+  for(let i=0;i<12;i++){const a=i*Math.PI/6;coins.push(mk(S/2+Math.cos(a)*57,S/2+Math.sin(a)*57,i%2?"b":"w"))}
+  striker={x:S/2,y:S-90,vx:0,vy:0,r:SR,m:1.7,t:"s",alive:true};
+}
+setupCoins();
+
+function makePlayers(m){
+  if(m==="ai")return[
+    {side:"b",team:"w",human:true,name:"You"},
+    {side:"t",team:"b",human:false,name:"Computer"}];
+  if(m==="2p")return[
+    {side:"b",team:"w",human:true,name:"Player 1"},
+    {side:"t",team:"b",human:true,name:"Player 2"}];
+  return[ /* 4 players: clockwise bottom → left → top → right; partners sit opposite */
+    {side:"b",team:"w",human:true,name:"Player 1"},
+    {side:"l",team:"b",human:true,name:"Player 2"},
+    {side:"t",team:"w",human:true,name:"Player 3"},
+    {side:"r",team:"b",human:true,name:"Player 4"}];
+}
+function inv(side){return side==="t"||side==="r"}
+function sPos(side,t){
+  return side==="b"?{x:t,y:S-90}:side==="t"?{x:t,y:90}:side==="l"?{x:90,y:t}:{x:S-90,y:t};
+}
+
+function hud(){
+  const a=inGame&&players[pi]?players[pi].team:null;
+  const pill=(on,t)=>`<span class="${on?"on":""}">${t}</span>`;
+  let h="";
+  if(mode==="ai")h=pill(a==="w",`You ⚪ ${sc.w}`)+pill(a==="b",`Computer ⚫ ${sc.b}`)+`<span>Level ${inGame?gameLevel:SV.level}</span>`;
+  else if(mode==="2p")h=pill(a==="w",`P1 ⚪ ${sc.w}`)+pill(a==="b",`P2 ⚫ ${sc.b}`);
+  else h=pill(a==="w",`⚪ P1+P3 ${sc.w}`)+pill(a==="b",`⚫ P2+P4 ${sc.b}`);
+  $("hud").innerHTML=h+`<span>🪙 ${SV.coins}</span>`;
+}
+function say(t){$("status").textContent=t}
+
+/* ---------- Physics ---------- */
+function step(){
+  const all=coins.filter(c=>c.alive);if(striker.alive)all.push(striker);
+  for(const c of all){
+    c.x+=c.vx;c.y+=c.vy;c.vx*=FR;c.vy*=FR;
+    if(c.vx*c.vx+c.vy*c.vy<0.0009){c.vx=0;c.vy=0}
+    if(c.x<c.r){c.x=c.r;c.vx=Math.abs(c.vx)*WR}
+    if(c.x>S-c.r){c.x=S-c.r;c.vx=-Math.abs(c.vx)*WR}
+    if(c.y<c.r){c.y=c.r;c.vy=Math.abs(c.vy)*WR}
+    if(c.y>S-c.r){c.y=S-c.r;c.vy=-Math.abs(c.vy)*WR}
+  }
+  for(let i=0;i<all.length;i++)for(let j=i+1;j<all.length;j++){
+    const a=all[i],b=all[j],dx=b.x-a.x,dy=b.y-a.y,rr=a.r+b.r,d2=dx*dx+dy*dy;
+    if(d2<rr*rr&&d2>0){
+      const d=Math.sqrt(d2),nx=dx/d,ny=dy/d,ov=rr-d,mt=a.m+b.m;
+      a.x-=nx*ov*b.m/mt;a.y-=ny*ov*b.m/mt;b.x+=nx*ov*a.m/mt;b.y+=ny*ov*a.m/mt;
+      const vn=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;
+      if(vn<0){
+        const j2=-(1+E)*vn/(1/a.m+1/b.m);
+        a.vx-=j2*nx/a.m;a.vy-=j2*ny/a.m;b.vx+=j2*nx/b.m;b.vy+=j2*ny/b.m;
+        const now=performance.now();
+        if(-vn>0.8&&now-lastHit>45){lastHit=now;snd(300+Math.min(-vn,8)*40,0.06,"square",Math.min(0.2,-vn*0.03));if(-vn>3)vib(8)}
+      }
+    }
+  }
+  for(const c of all){
+    for(const P of POCKETS){
+      if(Math.hypot(c.x-P[0],c.y-P[1])<POCKET_D){
+        c.alive=false;c.vx=c.vy=0;events.push({c});snd(120,0.3,"sine",0.25);vib(35);break;
+      }
+    }
+  }
+}
+function settled(){
+  for(const c of coins)if(c.alive&&(c.vx||c.vy))return false;
+  return !(striker.alive&&(striker.vx||striker.vy));
+}
+
+/* ---------- Shots and turns ---------- */
+function shoot(idx,t,ang,v){
+  const p=sPos(players[idx].side,t);
+  striker.x=p.x;striker.y=p.y;striker.vx=Math.cos(ang)*v;striker.vy=Math.sin(ang)*v;striker.alive=true;
+  shooterIdx=idx;events=[];moveT=0;hint=null;state="moving";
+  say(players[idx].human?"Shot in motion…":"Computer is shooting…");snd(200,0.12,"triangle",0.2);
+}
+function endShot(){
+  state="proc";
+  for(const c of coins){c.vx=c.vy=0}striker.vx=striker.vy=0;
+  const me=players[shooterIdx],own=me.team,opp=own==="w"?"b":"w";
+  let foul=false,got=false;const gain={w:0,b:0};
+  for(const e of events){
+    const c=e.c;
+    if(c===striker){foul=true;continue}
+    if(c.t==="q"){gain[own]+=50;got=true}
+    else if(c.t===own){gain[own]+=10;got=true}
+    else gain[opp]+=10;
+  }
+  if(foul){gain[own]-=10;got=false}
+  sc.w=Math.max(0,sc.w+gain.w);sc.b=Math.max(0,sc.b+gain.b);events=[];
+  const wl=coins.filter(c=>c.alive&&c.t==="w").length,bl=coins.filter(c=>c.alive&&c.t==="b").length;
+  if(wl===0||bl===0){hud();return gameOver(wl===0?"w":"b")}
+  if(foul)say(me.human?`Foul! ${me.name}'s striker fell in a pocket (-10)`:"Computer fouled! (-10)");
+  pi=got?shooterIdx:(shooterIdx+1)%players.length;
+  hud();
+  setTimeout(nextTurn,foul?900:250);
+}
+function nextTurn(){
+  const cur=players[pi];
+  striker.alive=true;striker.vx=striker.vy=0;hint=null;
+  if(cur.human){
+    if(cur.side!==lastSide)$("sl").value=300;
+    st=inv(cur.side)?600-(+$("sl").value):+$("sl").value;state="aim";
+    say(mode==="ai"?"Your turn: slide the striker, then drag back and release"
+      :`${cur.name}'s turn (${cur.team==="w"?"White":"Black"}, ${SIDE_NAME[cur.side]} side) — slide, drag back, release`);
+  }else{
+    st=300;state="ai";say("Computer is thinking…");setTimeout(aiMove,800);
+  }
+  lastSide=cur.side;setRot();
+  const p=sPos(cur.side,st);striker.x=p.x;striker.y=p.y;
+  $("hintBtn").disabled=!cur.human;$("sl").disabled=!cur.human;hud();
+}
+
+/* ---------- Computer player / hint ---------- */
+function blocked(x1,y1,x2,y2,ign,rad){
+  const dx=x2-x1,dy=y2-y1,L2=dx*dx+dy*dy||1;
+  for(const o of coins){
+    if(!o.alive||o===ign)continue;
+    let t=((o.x-x1)*dx+(o.y-y1)*dy)/L2;t=Math.max(0,Math.min(1,t));
+    if(Math.hypot(o.x-(x1+t*dx),o.y-(y1+t*dy))<rad)return true;
+  }
+  return false;
+}
+function plan(side,team,err){
+  const inw=INWARD[side];let best=null;
+  for(const c of coins){
+    if(!c.alive||!(c.t===team||c.t==="q"))continue;
+    for(const P of POCKETS){
+      let wx=P[0]-c.x,wy=P[1]-c.y;const d2=Math.hypot(wx,wy);if(d2<1)continue;wx/=d2;wy/=d2;
+      const gx=c.x-wx*(c.r+SR),gy=c.y-wy*(c.r+SR);
+      if(gx<SR||gx>S-SR||gy<SR||gy>S-SR)continue;
+      const bcp=blocked(c.x,c.y,P[0],P[1],c,CR*2-2);
+      for(let t=90;t<=S-90;t+=14){
+        const sp=sPos(side,t),dx=gx-sp.x,dy=gy-sp.y;
+        if(dx*inw[0]+dy*inw[1]<=0)continue;
+        const d1=Math.hypot(dx,dy),cs=(dx*wx+dy*wy)/d1;if(cs<0.5)continue;
+        let s=cs*100-(d1+d2)*0.04-(bcp?400:0);
+        if(blocked(sp.x,sp.y,gx,gy,c,SR+CR-2))s-=400;
+        if(c.t==="q")s+=8;
+        if(!best||s>best.s)best={s,t,ang:Math.atan2(dy,dx),d1,d2,cs};
+      }
+    }
+  }
+  if(!best)return{t:S/2+(Math.random()-.5)*200,ang:Math.atan2(inw[1],inw[0])+(Math.random()-.5)*0.5,v:4.5};
+  let v=0.006*best.d2*1.3/best.cs+0.006*best.d1+0.6;v=Math.max(2.5,Math.min(9,v));
+  return{t:best.t,ang:best.ang+(Math.random()-.5)*2*err,v:v*(1+(Math.random()-.5)*err*1.5)};
+}
+function aiMove(){
+  if(state!=="ai")return;
+  if(modalOpen||adOpen)return void setTimeout(aiMove,300);
+  const cur=players[pi],err=Math.max(0.015,0.16-gameLevel*0.012);
+  const p=plan(cur.side,cur.team,err),sp=sPos(cur.side,p.t);striker.x=sp.x;striker.y=sp.y;
+  const idx=pi;setTimeout(()=>shoot(idx,p.t,p.ang,p.v),450);
+}
+function useHint(){
+  if(state!=="aim")return;
+  Ads.rewarded(()=>{
+    const cur=players[pi],p=plan(cur.side,cur.team,0);
+    hint={t:p.t,ang:p.ang};st=p.t;$("sl").value=inv(cur.side)?600-p.t:p.t;const sp=sPos(cur.side,p.t);striker.x=sp.x;striker.y=sp.y;
+    say("💡 Drag back along the yellow line to take the shot");
+  });
+}
+
+/* ---------- Start / end of a game ---------- */
+function startGame(m){
+  if(m)mode=m;
+  closeModal();setupCoins();players=makePlayers(mode);pi=0;sc={w:0,b:0};
+  gameLevel=SV.level;inGame=true;hint=null;lastSide="b";$("sl").value=300;nextTurn();
+}
+function gameOver(winTeam){
+  state="over";inGame=false;setRot();
+  if(mode==="ai"){
+    const win=winTeam==="w";
+    const earn=win?30+gameLevel*10+Math.floor(sc.w/5):10;
+    if(win&&gameLevel===SV.level)SV.level++;
+    SV.coins+=earn;
+    if(sc.w>0){SV.best.push({s:sc.w,l:gameLevel});SV.best.sort((a,b)=>b.s-a.s);SV.best=SV.best.slice(0,5)}
+    save();hud();snd(win?660:180,0.5,"triangle",0.25);vib(win?[60,40,60]:100);
+    say(win?"🎉 You won!":"😔 The Computer won this time");
+    Ads.interstitial(()=>resultModal(win,earn,false));
+  }else{
+    hud();snd(660,0.5,"triangle",0.25);vib([60,40,60]);
+    const names=players.filter(p=>p.team===winTeam).map(p=>p.name).join(" & ");
+    say("🎉 "+names+(names.includes("&")?" win!":" wins!"));
+    Ads.interstitial(()=>multiResult(winTeam,names));
+  }
+}
+function multiResult(winTeam,names){
+  modal(`<div class="big">🏆</div><h2>${names} ${names.includes("&")?"win":"wins"}!</h2>
+  <p>⚪ White${mode==="4p"?" team (P1+P3)":" (Player 1)"}: <b>${sc.w}</b><br>⚫ Black${mode==="4p"?" team (P2+P4)":" (Player 2)"}: <b>${sc.b}</b></p>
+  <button class="btn gold" onclick="startGame('${mode}')">🔁 Rematch</button>
+  <button class="btn alt" onclick="menu()">☰ Menu</button>`);
+}
+function resultModal(win,earn,doubled){
+  modal(`<div class="big">${win?"🏆":"😔"}</div><h2>${win?"You Win!":"Better luck next time"}</h2>
+  <p>Your score: <b>${sc.w}</b> · Computer: <b>${sc.b}</b><br>Reward: 🪙 ${earn}${doubled?" (doubled!)":""}</p>
+  ${win&&!doubled?`<button class="btn gold" onclick="doubleCoins(${earn})">📺 Watch a video to double coins</button>`:""}
+  <button class="btn" onclick="startGame('ai')">${win?"▶ Next Level "+SV.level:"🔁 Play Again"}</button>
+  <button class="btn alt" onclick="shareScore()">📤 Share my score</button>
+  <button class="btn alt" onclick="menu()">☰ Menu</button>`);
+}
+function doubleCoins(earn){Ads.rewarded(()=>{SV.coins+=earn;save();hud();resultModal(true,earn,true)})}
+function shareScore(){
+  const t=`I scored ${sc.w} on Level ${gameLevel} in Carrom! Can you beat me? Play here: `+location.href;
+  if(navigator.share)navigator.share({text:t}).catch(()=>{});
+  else{try{navigator.clipboard.writeText(t);alert("Copied! Now send it to your friends.")}catch(e){prompt("Copy this message:",t)}}
+}
+
+/* ---------- Menus ---------- */
+function modal(h){$("mbox").innerHTML=h;$("modal").style.display="flex";modalOpen=true}
+function closeModal(){$("modal").style.display="none";modalOpen=false}
+function howto(){
+  modal(`<div class="big">🎯</div><h2>Welcome to Carrom!</h2>
+  <p>The classic board game on your phone. Play the computer, a friend, or the whole family.</p>
+  <div class="steps">
+   <div>1️⃣ <b>Position</b> – slide the striker along your own line with the slider.</div>
+   <div>2️⃣ <b>Shoot</b> – touch the board, drag backwards to aim, then release. Pull farther for more power.</div>
+   <div>3️⃣ <b>Win</b> – pocket all coins of your colour (<b>White</b> or <b>Black</b>) before the other side does.</div>
+   <div>⭐ Own coin <b>+10</b> and you shoot again · Queen (red) <b>+50</b> · Striker in a pocket = foul <b>−10</b></div>
+   <div>🤖 <b>vs Computer</b> – beat the Computer and climb levels.<br>👥 <b>2 Players</b> – take turns on one phone.<br>👨‍👩‍👧‍👦 <b>4 Players</b> – two teams of two. Partners sit opposite and share a colour. Turns go clockwise: bottom → left → top → right. The board turns to face the player whose turn it is (you can switch this off in the menu).</div>
+   <div>💡 Stuck? Tap <b>Hint</b> (watch a short video) to see a good shot.</div>
+  </div>
+  <button class="btn gold" onclick="finishIntro()">Got it, let's play!</button>`);
+}
+function finishIntro(){SV.seen=true;save();if(canClaim())daily();else menu()}
+function menu(){
+  modal(`<div class="big">🎯</div><h2>Carrom</h2><p>Level ${SV.level} · 🪙 ${SV.coins}</p>
+  ${inGame?`<button class="btn gold" onclick="closeModal()">▶ Resume Game</button>`:""}
+  <button class="btn ${inGame?"alt":"gold"}" onclick="startGame('ai')">🤖 Play vs Computer<span class="sub">Level ${SV.level}</span></button>
+  <button class="btn" onclick="startGame('2p')">👥 2 Players<span class="sub">Pass the phone and take turns</span></button>
+  <button class="btn" onclick="startGame('4p')">👨‍👩‍👧‍👦 4 Players<span class="sub">2 vs 2 teams · partners sit opposite</span></button>
+  <button class="btn alt" onclick="daily()">🎁 Daily Reward${canClaim()?'<span class="tag">NEW</span>':""}</button>
+  <button class="btn alt" onclick="shop()">🎨 Board Themes</button>
+  <button class="btn alt" onclick="board()">🏆 Leaderboard</button>
+  <button class="btn alt" onclick="howto2()">❓ How to Play</button>
+  <button class="btn alt" onclick="toggleRotate()">${SV.rotate?"🔄 Auto-rotate board: On":"🔄 Auto-rotate board: Off"}<span class="sub">2 and 4 Players: board turns to face the player whose turn it is</span></button>
+  <button class="btn alt" onclick="toggleSound()">${SV.sound?"🔊 Sound: On":"🔇 Sound: Off"}</button>`);
+}
+function howto2(){howto();const b=$("mbox").querySelector("button");b.setAttribute("onclick","menu()");b.textContent="Back to menu"}
+function toggleRotate(){SV.rotate=!SV.rotate;save();setRot();menu()}
+function toggleSound(){SV.sound=!SV.sound;save();menu()}
+function canClaim(){return SV.last!==dstr(new Date())}
+function daily(){
+  const next=(SV.last===dstr(new Date(Date.now()-864e5)))?SV.streak+1:1;
+  const reward=20*Math.min(next,7);
+  if(canClaim()){
+    modal(`<div class="big">🎁</div><h2>Daily Reward</h2><p>Day streak: <b>${next}</b><br>Today's reward: 🪙 ${reward}</p>
+    <button class="btn gold" onclick="claimDaily(${next},${reward})">Claim reward</button>
+    <button class="btn alt" onclick="menu()">Later</button>`);
+  }else{
+    modal(`<div class="big">✅</div><h2>Reward Claimed</h2><p>Day streak: <b>${SV.streak}</b><br>Come back tomorrow — the reward grows every day (up to 7 days)!</p>
+    <button class="btn" onclick="menu()">OK</button>`);
+  }
+}
+function claimDaily(n,r){SV.streak=n;SV.last=dstr(new Date());SV.coins+=r;save();hud();snd(700,0.3,"triangle",0.2);menu()}
+function shop(){
+  let h=`<h2>🎨 Board Themes</h2><p>🪙 ${SV.coins}</p>`;
+  THEMES.forEach((t,i)=>{
+    const own=SV.owned.includes(i);
+    h+=`<div class="row"><span><b>${t.n}</b></span>`+
+      (SV.theme===i?`<span>✓ Active</span>`:own?`<button class="btn" onclick="setTheme(${i})">Use</button>`:`<button class="btn gold" onclick="buyTheme(${i})">🪙 ${t.cost}</button>`)+`</div>`;
+  });
+  h+=`<button class="btn alt" onclick="freeCoins()">📺 Watch a video, get 🪙 50</button><button class="btn alt" onclick="menu()">← Back</button>`;
+  modal(h);
+}
+function setTheme(i){SV.theme=i;save();shop()}
+function buyTheme(i){
+  if(SV.coins<THEMES[i].cost){alert("Not enough coins. Win games or watch a video to earn more!");return}
+  SV.coins-=THEMES[i].cost;SV.owned.push(i);SV.theme=i;save();hud();shop();
+}
+function freeCoins(){Ads.rewarded(()=>{SV.coins+=50;save();hud();shop()})}
+function board(){
+  let h=`<h2>🏆 Leaderboard</h2><p>Your best scores vs the computer</p>`;
+  if(!SV.best.length)h+=`<p>No scores yet. Play your first game!</p>`;
+  SV.best.forEach((b,i)=>{h+=`<div class="row"><span>#${i+1} · Level ${b.l}</span><b>${b.s}</b></div>`});
+  h+=`<button class="btn" onclick="gameLevel=SV.level;sc.w=SV.best[0]?SV.best[0].s:0;shareScore()">📤 Challenge your friends</button><button class="btn alt" onclick="menu()">← Back</button>`;
+  modal(h);
+}
+
+/* ---------- Board artwork (drawn once per theme, then cached) ---------- */
+let cache=null,cacheTheme=-1;
+function seeded(seed){let s=seed;return()=>{s=(s*16807)%2147483647;return s/2147483647}}
+function rr(g,x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath()}
+function buildCache(){
+  const T=THEMES[SV.theme],c=document.createElement("canvas");c.width=c.height=VS*2;
+  const g=c.getContext("2d");g.scale(2,2);const R=seeded(11);
+  /* wooden frame */
+  const fg=g.createLinearGradient(0,0,VS,VS);fg.addColorStop(0,T.fl);fg.addColorStop(.5,T.fd);fg.addColorStop(1,T.fl);
+  rr(g,0,0,VS,VS,22);g.fillStyle=fg;g.fill();
+  g.save();rr(g,0,0,VS,VS,22);g.clip();
+  for(let i=0;i<110;i++){const y=R()*VS;g.strokeStyle=`rgba(0,0,0,${0.04+R()*0.09})`;g.lineWidth=0.5+R()*1.4;
+    g.beginPath();g.moveTo(0,y);g.bezierCurveTo(200,y+R()*12-6,420,y+R()*12-6,VS,y+R()*10-5);g.stroke()}
+  g.restore();
+  g.lineWidth=2;g.strokeStyle="rgba(255,255,255,.3)";rr(g,2,2,VS-4,VS-4,20);g.stroke();
+  g.strokeStyle=T.gold;g.lineWidth=1.6;rr(g,8,8,VS-16,VS-16,14);g.stroke();
+  g.strokeStyle="rgba(0,0,0,.55)";g.lineWidth=3;rr(g,OFF-3,OFF-3,S+6,S+6,4);g.stroke();
+  /* playing surface */
+  g.save();g.translate(OFF,OFF);
+  const sg=g.createRadialGradient(300,300,40,300,300,430);sg.addColorStop(0,T.s1);sg.addColorStop(1,T.s2);
+  g.fillStyle=sg;g.fillRect(0,0,S,S);
+  for(let i=0;i<80;i++){const y=R()*S;g.strokeStyle=`rgba(${T.grain},${0.035+R()*0.05})`;g.lineWidth=0.6+R()*1.3;
+    g.beginPath();g.moveTo(0,y);g.bezierCurveTo(180,y+R()*8-4,420,y+R()*8-4,S,y+R()*8-4);g.stroke()}
+  /* soft inner shadow on the edges */
+  let lg=g.createLinearGradient(0,0,0,18);lg.addColorStop(0,"rgba(0,0,0,.35)");lg.addColorStop(1,"rgba(0,0,0,0)");g.fillStyle=lg;g.fillRect(0,0,S,18);
+  lg=g.createLinearGradient(0,S,0,S-18);lg.addColorStop(0,"rgba(0,0,0,.35)");lg.addColorStop(1,"rgba(0,0,0,0)");g.fillStyle=lg;g.fillRect(0,S-18,S,18);
+  lg=g.createLinearGradient(0,0,18,0);lg.addColorStop(0,"rgba(0,0,0,.35)");lg.addColorStop(1,"rgba(0,0,0,0)");g.fillStyle=lg;g.fillRect(0,0,18,S);
+  lg=g.createLinearGradient(S,0,S-18,0);lg.addColorStop(0,"rgba(0,0,0,.35)");lg.addColorStop(1,"rgba(0,0,0,0)");g.fillStyle=lg;g.fillRect(S-18,0,18,S);
+  /* border line inside the surface */
+  g.strokeStyle=T.line;g.lineWidth=2;g.globalAlpha=.7;g.strokeRect(36,36,S-72,S-72);g.globalAlpha=1;
+  /* four baselines (one for each player) with red corner circles */
+  g.strokeStyle=T.line;g.lineWidth=2;
+  for(const y of[90,S-90]){g.beginPath();g.moveTo(90,y-14);g.lineTo(S-90,y-14);g.moveTo(90,y+14);g.lineTo(S-90,y+14);g.stroke()}
+  for(const x of[90,S-90]){g.beginPath();g.moveTo(x-14,90);g.lineTo(x-14,S-90);g.moveTo(x+14,90);g.lineTo(x+14,S-90);g.stroke()}
+  for(const x of[90,S-90])for(const y of[90,S-90]){
+    g.beginPath();g.arc(x,y,14,0,7);g.fillStyle=T.accent;g.globalAlpha=.88;g.fill();g.globalAlpha=1;g.strokeStyle=T.line;g.stroke();
+    g.beginPath();g.arc(x,y,6,0,7);g.fillStyle="rgba(255,255,255,.55)";g.fill();
+  }
+  /* corner arrows */
+  for(const [cx,cy] of[[0,0],[S,0],[0,S],[S,S]]){
+    const dx=cx?-1:1,dy=cy?-1:1;
+    g.strokeStyle=T.line;g.lineWidth=2;
+    g.beginPath();g.moveTo(cx+dx*52,cy+dy*52);g.lineTo(cx+dx*78,cy+dy*78);g.stroke();
+  }
+  /* centre rosette */
+  g.strokeStyle=T.line;g.lineWidth=2.5;
+  g.beginPath();g.arc(300,300,78,0,7);g.stroke();
+  g.lineWidth=1.2;g.beginPath();g.arc(300,300,70,0,7);g.stroke();
+  g.beginPath();g.arc(300,300,40,0,7);g.stroke();
+  g.lineWidth=1.8;
+  for(let k=0;k<8;k++){const a=k*Math.PI/4;
+    g.beginPath();g.ellipse(300+Math.cos(a)*55,300+Math.sin(a)*55,15,5,a,0,7);g.strokeStyle=T.accent;g.stroke();
+    g.beginPath();g.arc(300+Math.cos(a+Math.PI/8)*64,300+Math.sin(a+Math.PI/8)*64,2.2,0,7);g.fillStyle=T.line;g.fill();}
+  g.beginPath();g.arc(300,300,13,0,7);g.fillStyle=T.accent;g.globalAlpha=.9;g.fill();g.globalAlpha=1;g.lineWidth=2;g.strokeStyle=T.line;g.stroke();
+  /* pockets with a gold ring */
+  for(const P of POCKETS){
+    const pg=g.createRadialGradient(P[0],P[1],4,P[0],P[1],27);pg.addColorStop(0,"#000");pg.addColorStop(.75,"#14110f");pg.addColorStop(1,"#3a3028");
+    g.beginPath();g.arc(P[0],P[1],26,0,7);g.fillStyle=pg;g.fill();
+    g.lineWidth=3;g.strokeStyle=T.gold;g.stroke();
+    g.lineWidth=1;g.strokeStyle="rgba(0,0,0,.5)";g.beginPath();g.arc(P[0],P[1],29,0,7);g.stroke();
+  }
+  g.restore();
+  cache=c;cacheTheme=SV.theme;
+}
+
+/* ---------- Drawing ---------- */
+function drawCoin(c,T,isStriker){
+  const x=c.x,y=c.y,r=c.r;
+  const col=isStriker?"#f6c84c":c.t==="w"?T.w:c.t==="b"?T.b:T.q;
+  ctx.beginPath();ctx.arc(x+1.8,y+2.4,r,0,7);ctx.fillStyle="rgba(0,0,0,.32)";ctx.fill();
+  ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fillStyle=col;ctx.fill();
+  const g=ctx.createRadialGradient(x-r*.4,y-r*.4,r*.05,x,y,r);
+  g.addColorStop(0,"rgba(255,255,255,.65)");g.addColorStop(.45,"rgba(255,255,255,0)");g.addColorStop(1,"rgba(0,0,0,.42)");
+  ctx.fillStyle=g;ctx.fill();
+  ctx.lineWidth=1;ctx.strokeStyle="rgba(0,0,0,.6)";ctx.stroke();
+  for(const k of(isStriker?[.74,.5]:[.72,.46])){
+    ctx.beginPath();ctx.arc(x,y,r*k,0,7);ctx.strokeStyle="rgba(0,0,0,.32)";ctx.lineWidth=1.2;ctx.stroke();
+    ctx.beginPath();ctx.arc(x+.7,y+.7,r*k,0,7);ctx.strokeStyle="rgba(255,255,255,.22)";ctx.lineWidth=.8;ctx.stroke();
+  }
+  if(isStriker){ctx.beginPath();ctx.arc(x,y,r*.24,0,7);ctx.fillStyle=T.accent;ctx.fill();}
+  if(c.t==="q"){ctx.beginPath();ctx.arc(x,y,r*.2,0,7);ctx.fillStyle="rgba(255,255,255,.55)";ctx.fill();}
+}
+function draw(){
+  const T=THEMES[SV.theme];
+  if(cacheTheme!==SV.theme||!cache)buildCache();
+  ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,VS,VS);
+  ctx.drawImage(cache,0,0,VS,VS);
+  ctx.setTransform(2,0,0,2,OFF*2,OFF*2);
+  for(const c of coins)if(c.alive)drawCoin(c,T,false);
+  if(striker.alive&&state!=="over"&&state!=="idle"){
+    if(state==="aim"){ctx.save();ctx.shadowColor="rgba(255,220,100,.9)";ctx.shadowBlur=14;drawCoin(striker,T,true);ctx.restore()}
+    else drawCoin(striker,T,true);
+  }
+  if(state==="aim"){
+    if(hint){
+      ctx.setLineDash([10,8]);ctx.lineWidth=3;ctx.strokeStyle="#ffd166";
+      ctx.beginPath();ctx.moveTo(striker.x,striker.y);ctx.lineTo(striker.x+Math.cos(hint.ang)*350,striker.y+Math.sin(hint.ang)*350);ctx.stroke();ctx.setLineDash([]);
+    }
+    if(drag&&pull>12){
+      const p=Math.min(pull,150)/150;
+      ctx.setLineDash([8,8]);ctx.lineWidth=3;ctx.strokeStyle="rgba(255,255,255,.92)";
+      ctx.beginPath();ctx.moveTo(striker.x,striker.y);ctx.lineTo(striker.x+Math.cos(aimAng)*260,striker.y+Math.sin(aimAng)*260);ctx.stroke();ctx.setLineDash([]);
+      ctx.lineCap="round";ctx.lineWidth=6;ctx.strokeStyle=`hsl(${120-p*120},90%,50%)`;
+      ctx.beginPath();ctx.moveTo(striker.x,striker.y);ctx.lineTo(striker.x-Math.cos(aimAng)*pull,striker.y-Math.sin(aimAng)*pull);ctx.stroke();ctx.lineCap="butt";
+    }
+  }
+}
+
+/* ---------- Input ---------- */
+function pm(e){
+  const r=cv.getBoundingClientRect(),th=rotDeg*Math.PI/180,cs=Math.cos(th),sn=Math.sin(th);
+  const sx=e.clientX-(r.left+r.width/2),sy=e.clientY-(r.top+r.height/2);
+  const bx=sx*cs+sy*sn,by=-sx*sn+sy*cs;
+  const px=bx/r.width*VS+VS/2-OFF,py=by/r.height*VS+VS/2-OFF;
+  const dx=striker.x-px,dy=striker.y-py;pull=Math.hypot(dx,dy);aimAng=Math.atan2(dy,dx);
+}
+cv.addEventListener("pointerdown",e=>{if(state!=="aim"||modalOpen||adOpen)return;drag=true;cv.setPointerCapture(e.pointerId);resumeAudio();pm(e)});
+cv.addEventListener("pointermove",e=>{if(drag)pm(e)});
+cv.addEventListener("pointerup",e=>{
+  if(!drag)return;drag=false;
+  if(pull>12&&state==="aim")shoot(pi,st,aimAng,Math.min(pull,150)/150*9);
+});
+cv.addEventListener("pointercancel",()=>{drag=false});
+$("sl").addEventListener("input",e=>{
+  if(state!=="aim")return;
+  const v=+e.target.value;st=inv(players[pi].side)?600-v:v;const p=sPos(players[pi].side,st);striker.x=p.x;striker.y=p.y;hint=null;
+});
+$("hintBtn").onclick=useHint;
+$("menuBtn").onclick=menu;
+
+/* ---------- Main loop ---------- */
+let lastT=0,acc=0;
+function loop(t){
+  requestAnimationFrame(loop);
+  const dt=Math.min(50,t-lastT||16);lastT=t;
+  if(!modalOpen&&!adOpen&&state==="moving"){
+    acc+=dt;
+    while(acc>=16.67){
+      acc-=16.67;
+      for(let i=0;i<5;i++)step();
+      moveT++;
+      if(settled()||moveT>1500){endShot();break}
+    }
+  }
+  draw();
+}
+
+/* ---------- Start ---------- */
+initAds();
+hud();$("hintBtn").disabled=true;$("sl").disabled=true;say("Open the menu and choose a game mode to start");
+requestAnimationFrame(loop);
+if(!SV.seen)howto();else if(canClaim())daily();else menu();
+</script>
+</body>
+</html>
